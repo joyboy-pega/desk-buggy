@@ -1,3 +1,5 @@
+// ESP32 ST7735 TFT Wi-Fi AP Live Brightness Controller
+// Connect to Wi-Fi "ESP32-TFT" and open http://192.168.4.1
 #include <Arduino.h>
 #include <SPI.h>
 #include <WiFi.h>
