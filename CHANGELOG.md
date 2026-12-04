@@ -2,6 +2,14 @@
 
 All notable changes to the Desk Buggy project will be documented in this file.
 
+## [1.3.0] - 2026-12-04
+
+### Added
+- **ESP32 ST7735 Wi-Fi Brightness Control (`src/main.cpp`)**:
+  - Open Wi-Fi Access Point (`ESP32-TFT`) serving a mobile-friendly web UI at `http://192.168.4.1`.
+  - Live slider and quick presets (`OFF`, `10%`, `25%`, `50%`, `75%`, `100%`) controlling `TFT_BL` (GPIO 32) via 5 kHz 8-bit PWM.
+  - Real-time TFT status screen with percentage, progress bar, AP connection dot, and NVS flash persistence.
+
 ## [1.2.0] - 2026-11-27
 
 ### Added
