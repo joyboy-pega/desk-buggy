@@ -1,0 +1,33 @@
+{
+  "type": "wrapped",
+  "user": "JOY",
+  "year": 2026,
+  "minutes": 42850,
+  "top_pct": 2,
+  "songs": 1482,
+  "personality": "TIME TRAVELER",
+  "mood1": "EUPHORIC",
+  "mood2": "NOCTURNAL",
+  "peak": "11 PM",
+  "artists": [
+    {"name": "The Weeknd", "plays": 840},
+    {"name": "Daft Punk", "plays": 620},
+    {"name": "Tame Impala", "plays": 510},
+    {"name": "Fred again..", "plays": 430},
+    {"name": "Kavinsky", "plays": 360}
+  ],
+  "tracks": [
+    {"title": "Blinding Lights", "artist": "The Weeknd"},
+    {"title": "Instant Crush", "artist": "Daft Punk"},
+    {"title": "Let It Happen", "artist": "Tame Impala"},
+    {"title": "Delilah (pull me out)", "artist": "Fred again.."},
+    {"title": "Nightcall", "artist": "Kavinsky"}
+  ],
+  "genres": [
+    {"name": "Synthwave", "pct": 34},
+    {"name": "Indie Pop", "pct": 26},
+    {"name": "Electronic", "pct": 18},
+    {"name": "Alt Rock", "pct": 13},
+    {"name": "Lo-Fi Beats", "pct": 9}
+  ]
+}
