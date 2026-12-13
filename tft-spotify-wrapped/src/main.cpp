@@ -1,6 +1,6 @@
 // ============================================================================
 // Spotify Wrapped 1.8" ST7735 TFT Display (128x160 Portrait, 60 FPS)
-// 100% Offline Standalone Stories UI + NVS Flash Persistence
+// 100% Offline Standalone Stories UI + Pixel-Clipped Responsive Layout
 // ============================================================================
 #include <Arduino.h>
 #include <SPI.h>
@@ -37,7 +37,6 @@
 #define C_PINK_DK     0x6008  // Deep Pink
 #define C_CYAN        0x07DF  // #00F0FF Electric Cyan
 #define C_GOLD        0xFEA0  // #FFD700 Gold
-#define C_ORANGE      0xFC60  // #FF8C00 Warm Orange
 
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
 GFXcanvas16 canvas(SCREEN_W, SCREEN_H);
@@ -163,7 +162,7 @@ float easeOutCubic(float t) {
 
 int slideOffsetY(unsigned long elapsedMs, unsigned long durationMs = 280) {
   float t = easeOutCubic((float)elapsedMs / (float)durationMs);
-  return (int)((1.0f - t) * 24.0f);
+  return (int)((1.0f - t) * 20.0f);
 }
 
 String formatNumber(uint32_t n) {
@@ -180,9 +179,11 @@ String formatNumber(uint32_t n) {
   return out;
 }
 
-// Smooth 60 FPS pixel-level horizontal marquee inside [x, x + maxW]
-void drawMarqueeText(const String& text, int x, int y, int maxW, uint16_t color, uint16_t bg, uint8_t size, unsigned long elapsedMs) {
+// Pixel-clipped 60 FPS marquee: never overwrites badges, borders, or margins!
+void drawMarqueeText(const String& text, int x, int y, int maxW, uint16_t color, uint8_t size, unsigned long elapsedMs, bool centerIfFits = false) {
+  if (size > 2) size = 2;
   int charW = 6 * size;
+  int charH = 8 * size;
   int textW = text.length() * charW;
 
   canvas.setTextSize(size);
@@ -190,16 +191,40 @@ void drawMarqueeText(const String& text, int x, int y, int maxW, uint16_t color,
   canvas.setTextWrap(false);
 
   if (textW <= maxW) {
-    canvas.setCursor(x, y);
+    int drawX = centerIfFits ? (x + (maxW - textW) / 2) : x;
+    canvas.setCursor(drawX, y);
     canvas.print(text);
     return;
+  }
+
+  // Save pixels just outside [x, x + maxW) so partial characters never bleed
+  uint16_t* buf = canvas.getBuffer();
+  int W = canvas.width();
+  int H = canvas.height();
+  int guardW = charW;
+  uint16_t leftSave[12 * 16];
+  uint16_t rightSave[12 * 16];
+
+  int lx0 = max(0, x - guardW);
+  int lx1 = max(0, x);
+  int rx0 = min(W, x + maxW);
+  int rx1 = min(W, x + maxW + guardW);
+
+  for (int row = 0; row < charH; row++) {
+    int py = y + row;
+    if (py < 0 || py >= H) continue;
+    for (int px = lx0; px < lx1; px++) {
+      leftSave[row * 12 + (px - lx0)] = buf[py * W + px];
+    }
+    for (int px = rx0; px < rx1; px++) {
+      rightSave[row * 12 + (px - rx0)] = buf[py * W + px];
+    }
   }
 
   String padded = text + "   *   ";
   int loopW = padded.length() * charW;
   int pxOffset = (elapsedMs < 900) ? 0 : (int)(((elapsedMs - 900) * 32) / 1000) % loopW;
 
-  // Draw only visible characters shifted by sub-character pixel offset
   int startChar = pxOffset / charW;
   int subPx = pxOffset % charW;
   int visibleChars = (maxW / charW) + 2;
@@ -211,20 +236,28 @@ void drawMarqueeText(const String& text, int x, int y, int maxW, uint16_t color,
     canvas.setCursor(cx, y);
     canvas.print(ch);
   }
-  // Clean edge mask so scrolling text never bleeds outside maxW
-  if (x > 0) canvas.fillRect(0, y, x, 8 * size, bg);
-  if (x + maxW < SCREEN_W) canvas.fillRect(x + maxW, y, SCREEN_W - (x + maxW), 8 * size, bg);
+
+  // Restore saved border/margin pixels
+  for (int row = 0; row < charH; row++) {
+    int py = y + row;
+    if (py < 0 || py >= H) continue;
+    for (int px = lx0; px < lx1; px++) {
+      buf[py * W + px] = leftSave[row * 12 + (px - lx0)];
+    }
+    for (int px = rx0; px < rx1; px++) {
+      buf[py * W + px] = rightSave[row * 12 + (px - rx0)];
+    }
+  }
 }
 
-void drawCenteredText(const String& text, int y, uint16_t color, uint8_t size) {
-  canvas.setTextSize(size);
-  canvas.setTextColor(color);
-  canvas.setTextWrap(false);
-  int w = text.length() * 6 * size;
-  int x = (SCREEN_W - w) / 2;
-  if (x < 2) x = 2;
-  canvas.setCursor(x, y);
-  canvas.print(text);
+// Responsive centered text: auto-scales down or scrolls if wider than maxW
+void drawResponsiveCentered(const String& text, int y, uint16_t color, uint8_t preferredSize, unsigned long elapsedMs, int marginX = 6) {
+  int maxW = canvas.width() - marginX * 2;
+  uint8_t sz = preferredSize;
+  while (sz > 1 && (int)(text.length() * 6 * sz) > maxW) {
+    sz--;
+  }
+  drawMarqueeText(text, marginX, y, maxW, color, sz, elapsedMs, true);
 }
 
 void drawSpotifyBadge(int x, int y, uint16_t color) {
@@ -234,9 +267,10 @@ void drawSpotifyBadge(int x, int y, uint16_t color) {
 }
 
 void drawStoryProgress(unsigned long elapsedMs) {
+  int W = canvas.width();
   int gap = 2;
   int totalGap = (NUM_SLIDES - 1) * gap;
-  int barW = (SCREEN_W - 8 - totalGap) / NUM_SLIDES;
+  int barW = (W - 8 - totalGap) / NUM_SLIDES;
   int startX = 4;
 
   for (uint8_t i = 0; i < NUM_SLIDES; i++) {
@@ -253,15 +287,16 @@ void drawStoryProgress(unsigned long elapsedMs) {
 }
 
 void drawHeader(const String& tag, uint16_t accentColor) {
-  drawSpotifyBadge(6, 12, accentColor);
+  int W = canvas.width();
+  drawSpotifyBadge(6, 11, accentColor);
   canvas.setTextSize(1);
   canvas.setTextColor(accentColor);
-  canvas.setCursor(18, 13);
+  canvas.setCursor(18, 12);
   canvas.print(tag);
 
   if (paused) {
     canvas.setTextColor(C_GOLD);
-    canvas.setCursor(SCREEN_W - 18, 13);
+    canvas.setCursor(W - 18, 12);
     canvas.print("II");
   }
 }
@@ -275,38 +310,42 @@ void drawEqualizer(int x, int y, int bars, int maxH, uint16_t color, unsigned lo
 }
 
 // ============================================================================
-// 60 FPS OFFLINE WRAPPED SLIDE RENDERERS (128x160)
+// 60 FPS OFFLINE WRAPPED SLIDE RENDERERS (RESPONSIVE)
 // ============================================================================
 void renderSlideIntro(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_BG);
   drawStoryProgress(elapsedMs);
 
-  // Kinetic 60 FPS Wrapped waves
   float t = elapsedMs * 0.004f;
+  int cx = W / 2;
+  int cy = (H * 37) / 100;
   for (int r = 0; r < 4; r++) {
-    int rad = 20 + r * 11 + (int)(sinf(t - r * 0.8f) * 3.0f);
+    int rad = 18 + r * 10 + (int)(sinf(t - r * 0.8f) * 3.0f);
     uint16_t col = (r % 2 == 0) ? C_SPOTIFY_DK : C_PURPLE;
-    canvas.drawCircle(SCREEN_W / 2, 60, rad, col);
+    canvas.drawCircle(cx, cy, rad, col);
   }
 
-  int cx = SCREEN_W / 2;
-  int cy = 60;
-  canvas.fillCircle(cx, cy, 19, C_SPOTIFY);
+  canvas.fillCircle(cx, cy, 18, C_SPOTIFY);
   canvas.drawFastHLine(cx - 8, cy - 4, 16, C_BG);
   canvas.drawFastHLine(cx - 8, cy - 3, 16, C_BG);
   canvas.drawFastHLine(cx - 6, cy + 1, 12, C_BG);
   canvas.drawFastHLine(cx - 4, cy + 5, 8, C_BG);
 
   int dy = slideOffsetY(elapsedMs);
-  drawCenteredText(String(wrapped.year), 90 + dy, C_WHITE, 2);
-  drawCenteredText("WRAPPED", 110 + dy, C_SPOTIFY, 2);
+  drawResponsiveCentered(String(wrapped.year), cy + 28 + dy, C_WHITE, 2, elapsedMs);
+  drawResponsiveCentered("WRAPPED", cy + 48 + dy, C_SPOTIFY, 2, elapsedMs);
 
-  canvas.fillRoundRect(14, 134 + dy, SCREEN_W - 28, 17, 8, C_CARD);
-  canvas.drawRoundRect(14, 134 + dy, SCREEN_W - 28, 17, 8, C_SPOTIFY);
-  drawCenteredText(wrapped.userName + "'S MIX", 139 + dy, C_WHITE, 1);
+  int pillY = H - 28 + dy;
+  canvas.fillRoundRect(12, pillY, W - 24, 17, 8, C_CARD);
+  canvas.drawRoundRect(12, pillY, W - 24, 17, 8, C_SPOTIFY);
+  drawResponsiveCentered(wrapped.userName + "'S MIX", pillY + 5, C_WHITE, 1, elapsedMs, 16);
 }
 
 void renderSlideMinutes(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_PURPLE_DK);
   drawStoryProgress(elapsedMs);
   drawHeader("TIME LISTENED", C_CYAN);
@@ -316,56 +355,62 @@ void renderSlideMinutes(unsigned long elapsedMs) {
   uint32_t shownMins = (uint32_t)(wrapped.minutesListened * progress);
   String minStr = formatNumber(shownMins);
 
-  canvas.fillRoundRect(6, 28 + dy, SCREEN_W - 12, 64, 8, C_BG);
-  canvas.drawRoundRect(6, 28 + dy, SCREEN_W - 12, 64, 8, C_PURPLE);
+  int cardH = (H * 38) / 100;
+  canvas.fillRoundRect(6, 26 + dy, W - 12, cardH, 8, C_BG);
+  canvas.drawRoundRect(6, 26 + dy, W - 12, cardH, 8, C_PURPLE);
 
   uint8_t numSize = (minStr.length() <= 6) ? 3 : 2;
-  drawCenteredText(minStr, (numSize == 3 ? 40 : 44) + dy, C_SPOTIFY, numSize);
-  drawCenteredText("MINUTES", 72 + dy, C_WHITE, 1);
+  int numY = 26 + (cardH / 2) - (numSize == 3 ? 16 : 12) + dy;
+  drawResponsiveCentered(minStr, numY, C_SPOTIFY, numSize, elapsedMs, 10);
+  drawResponsiveCentered("MINUTES", 26 + cardH - 15 + dy, C_WHITE, 1, elapsedMs, 10);
 
-  canvas.fillRoundRect(14, 100 + dy, SCREEN_W - 28, 18, 9, C_SPOTIFY);
-  drawCenteredText("TOP " + String(wrapped.topPercent) + "% LISTENER", 105 + dy, C_BG, 1);
+  int pillY = 26 + cardH + 8 + dy;
+  canvas.fillRoundRect(12, pillY, W - 24, 18, 9, C_SPOTIFY);
+  drawResponsiveCentered("TOP " + String(wrapped.topPercent) + "% LISTENER", pillY + 5, C_BG, 1, elapsedMs, 16);
 
   float days = wrapped.minutesListened / 1440.0f;
   char subBuf[32];
-  snprintf(subBuf, sizeof(subBuf), "%.1f DAYS | %lu SONGS", days, (unsigned long)wrapped.totalSongs);
-  drawCenteredText(String(subBuf), 125 + dy, C_MUTED, 1);
+  snprintf(subBuf, sizeof(subBuf), "%.1fD | %lu SONGS", days, (unsigned long)wrapped.totalSongs);
+  drawResponsiveCentered(String(subBuf), pillY + 24 + dy, C_MUTED, 1, elapsedMs, 6);
 
-  drawEqualizer(44, 140, 8, 14, C_CYAN, elapsedMs);
+  drawEqualizer((W - 38) / 2, H - 20, 8, 13, C_CYAN, elapsedMs);
 }
 
 void renderSlideTopArtistHero(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_BG);
   drawStoryProgress(elapsedMs);
   drawHeader("YOUR #1 ARTIST", C_SPOTIFY);
 
   int dy = slideOffsetY(elapsedMs);
   float pulse = sinf(elapsedMs * 0.005f);
-  int cx = SCREEN_W / 2;
-  int cy = 62 + dy;
+  int cx = W / 2;
+  int cy = (H * 38) / 100 + dy;
 
-  // Spinning/pulsing vinyl aura
-  canvas.drawCircle(cx, cy, 30 + (int)(pulse * 2.0f), C_SPOTIFY_DK);
-  canvas.fillCircle(cx, cy, 24, C_CARD);
-  canvas.drawCircle(cx, cy, 24, C_SPOTIFY);
-  canvas.drawCircle(cx, cy, 16, C_BORDER);
-  canvas.fillCircle(cx, cy, 7, C_SPOTIFY);
+  canvas.drawCircle(cx, cy, 29 + (int)(pulse * 2.0f), C_SPOTIFY_DK);
+  canvas.fillCircle(cx, cy, 23, C_CARD);
+  canvas.drawCircle(cx, cy, 23, C_SPOTIFY);
+  canvas.drawCircle(cx, cy, 15, C_BORDER);
+  canvas.fillCircle(cx, cy, 6, C_SPOTIFY);
 
-  // Rotating vinyl highlight dot at 60 FPS
   float ang = elapsedMs * 0.004f;
-  int vx = cx + (int)(cosf(ang) * 19.0f);
-  int vy = cy + (int)(sinf(ang) * 19.0f);
+  int vx = cx + (int)(cosf(ang) * 18.0f);
+  int vy = cy + (int)(sinf(ang) * 18.0f);
   canvas.fillCircle(vx, vy, 2, C_CYAN);
 
-  canvas.fillRoundRect(6, 96 + dy, SCREEN_W - 12, 54, 8, C_CARD);
-  canvas.drawRoundRect(6, 96 + dy, SCREEN_W - 12, 54, 8, C_SPOTIFY);
+  int boxY = H - 64 + dy;
+  canvas.fillRoundRect(6, boxY, W - 12, 54, 8, C_CARD);
+  canvas.drawRoundRect(6, boxY, W - 12, 54, 8, C_SPOTIFY);
 
-  drawMarqueeText(wrapped.topArtists[0], 12, 104 + dy, SCREEN_W - 24, C_WHITE, C_CARD, 2, elapsedMs);
-  drawCenteredText(formatNumber(wrapped.artistPlays[0]) + " PLAYS", 126 + dy, C_SPOTIFY, 1);
-  drawCenteredText("UNSTOPPABLE OBSESSION", 138 + dy, C_MUTED, 1);
+  drawMarqueeText(wrapped.topArtists[0], 12, boxY + 8, W - 24, C_WHITE, 2, elapsedMs, true);
+  drawResponsiveCentered(formatNumber(wrapped.artistPlays[0]) + " PLAYS", boxY + 29, C_SPOTIFY, 1, elapsedMs, 12);
+  drawResponsiveCentered("#1 MOST PLAYED", boxY + 41, C_MUTED, 1, elapsedMs, 12);
 }
 
 void renderSlideTopArtists(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_BG);
   drawStoryProgress(elapsedMs);
   drawHeader("TOP ARTISTS", C_SPOTIFY);
@@ -374,67 +419,85 @@ void renderSlideTopArtists(unsigned long elapsedMs) {
   uint16_t maxPlays = max((uint16_t)1, wrapped.artistPlays[0]);
 
   // #1 Hero
-  canvas.fillRoundRect(6, 26, SCREEN_W - 12, 32, 6, C_SPOTIFY);
+  int heroY = 25;
+  int heroH = 31;
+  canvas.fillRoundRect(6, heroY, W - 12, heroH, 6, C_SPOTIFY);
   canvas.setTextSize(2);
   canvas.setTextColor(C_BG);
-  canvas.setCursor(11, 34);
+  canvas.setCursor(11, heroY + 8);
   canvas.print("#1");
-  drawMarqueeText(wrapped.topArtists[0], 40, 31, SCREEN_W - 50, C_BG, C_SPOTIFY, 1, elapsedMs);
+  drawMarqueeText(wrapped.topArtists[0], 39, heroY + 5, W - 49, C_BG, 1, elapsedMs);
   canvas.setTextSize(1);
   canvas.setTextColor(C_SPOTIFY_DK);
-  canvas.setCursor(40, 43);
+  canvas.setCursor(39, heroY + 17);
   canvas.print(String(wrapped.artistPlays[0]) + " PLAYS");
 
-  // #2 - #5
+  // #2 - #5 dynamically spaced to fit H
+  int listTop = heroY + heroH + 5;
+  int availH = H - listTop - 4;
+  int step = availH / 4;
+  int rowH = step - 3;
+
   for (int i = 1; i < 5; i++) {
-    int ry = 63 + (i - 1) * 23;
+    int ry = listTop + (i - 1) * step;
     uint16_t rowBg = (i % 2 == 1) ? C_CARD : C_CARD_ALT;
-    canvas.fillRoundRect(6, ry, SCREEN_W - 12, 20, 4, rowBg);
+    canvas.fillRoundRect(6, ry, W - 12, rowH, 4, rowBg);
 
     canvas.setTextSize(1);
     canvas.setTextColor(C_SPOTIFY);
     canvas.setCursor(10, ry + 3);
     canvas.print("#" + String(i + 1));
 
-    drawMarqueeText(wrapped.topArtists[i], 28, ry + 3, SCREEN_W - 38, C_WHITE, rowBg, 1, elapsedMs);
+    drawMarqueeText(wrapped.topArtists[i], 27, ry + 3, W - 37, C_WHITE, 1, elapsedMs);
 
-    int targetW = max(6, (int)(((float)wrapped.artistPlays[i] / maxPlays) * (SCREEN_W - 42)));
+    int targetW = max(6, (int)(((float)wrapped.artistPlays[i] / maxPlays) * (W - 40)));
     int barW = max(2, (int)(targetW * anim));
-    canvas.fillRoundRect(28, ry + 14, barW, 3, 1, C_CYAN);
+    canvas.fillRoundRect(27, ry + rowH - 5, barW, 3, 1, C_CYAN);
   }
 }
 
 void renderSlideTopTracks(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_BG);
   drawStoryProgress(elapsedMs);
   drawHeader("TOP SONGS", C_PINK);
 
   // #1 Song Hero
-  canvas.fillRoundRect(6, 26, SCREEN_W - 12, 36, 6, C_PINK);
+  int heroY = 25;
+  int heroH = 34;
+  canvas.fillRoundRect(6, heroY, W - 12, heroH, 6, C_PINK);
   canvas.setTextSize(2);
   canvas.setTextColor(C_WHITE);
-  canvas.setCursor(11, 36);
+  canvas.setCursor(11, heroY + 9);
   canvas.print("#1");
-  drawMarqueeText(wrapped.topTracks[0].title, 40, 31, SCREEN_W - 50, C_WHITE, C_PINK, 1, elapsedMs);
-  drawMarqueeText(wrapped.topTracks[0].artist, 40, 44, SCREEN_W - 50, C_PINK_DK, C_PINK, 1, elapsedMs);
+  drawMarqueeText(wrapped.topTracks[0].title, 39, heroY + 6, W - 49, C_WHITE, 1, elapsedMs);
+  drawMarqueeText(wrapped.topTracks[0].artist, 39, heroY + 19, W - 49, C_PINK_DK, 1, elapsedMs);
 
-  // #2 - #5 Songs
+  // #2 - #5 dynamically spaced
+  int listTop = heroY + heroH + 5;
+  int availH = H - listTop - 4;
+  int step = availH / 4;
+  int rowH = step - 3;
+
   for (int i = 1; i < 5; i++) {
-    int ry = 66 + (i - 1) * 22;
+    int ry = listTop + (i - 1) * step;
     uint16_t rowBg = (i % 2 == 1) ? C_CARD : C_CARD_ALT;
-    canvas.fillRoundRect(6, ry, SCREEN_W - 12, 19, 4, rowBg);
+    canvas.fillRoundRect(6, ry, W - 12, rowH, 4, rowBg);
 
     canvas.setTextSize(1);
     canvas.setTextColor(C_PINK);
-    canvas.setCursor(10, ry + 2);
+    canvas.setCursor(10, ry + 3);
     canvas.print("#" + String(i + 1));
 
-    drawMarqueeText(wrapped.topTracks[i].title, 28, ry + 2, SCREEN_W - 38, C_WHITE, rowBg, 1, elapsedMs);
-    drawMarqueeText(wrapped.topTracks[i].artist, 28, ry + 10, SCREEN_W - 38, C_MUTED, rowBg, 1, elapsedMs);
+    drawMarqueeText(wrapped.topTracks[i].title, 27, ry + 2, W - 37, C_WHITE, 1, elapsedMs);
+    drawMarqueeText(wrapped.topTracks[i].artist, 27, ry + rowH - 10, W - 37, C_MUTED, 1, elapsedMs);
   }
 }
 
 void renderSlideGenresAndAura(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_BG);
   drawStoryProgress(elapsedMs);
   drawHeader("GENRES & AURA", C_GOLD);
@@ -442,78 +505,77 @@ void renderSlideGenresAndAura(unsigned long elapsedMs) {
   uint16_t palette[5] = {C_SPOTIFY, C_PINK, C_CYAN, C_GOLD, C_PURPLE};
   float anim = easeOutCubic(min(1.0f, (float)elapsedMs / 750.0f));
 
-  for (int i = 0; i < 5; i++) {
-    int gy = 26 + i * 20;
-    canvas.setTextSize(1);
-    canvas.setTextColor(C_WHITE);
-    canvas.setCursor(8, gy);
-    canvas.print(wrapped.topGenres[i].name);
+  int auraH = 28;
+  int auraY = H - auraH - 4;
+  int listTop = 25;
+  int step = (auraY - listTop - 4) / 5;
 
+  for (int i = 0; i < 5; i++) {
+    int gy = listTop + i * step;
     String pctStr = String(wrapped.topGenres[i].pct) + "%";
+    int pctW = pctStr.length() * 6 + 4;
+
+    drawMarqueeText(wrapped.topGenres[i].name, 8, gy, W - 16 - pctW, C_WHITE, 1, elapsedMs);
+
+    canvas.setTextSize(1);
     canvas.setTextColor(palette[i]);
-    canvas.setCursor(SCREEN_W - 8 - pctStr.length() * 6, gy);
+    canvas.setCursor(W - 8 - pctStr.length() * 6, gy);
     canvas.print(pctStr);
 
-    canvas.fillRoundRect(8, gy + 10, SCREEN_W - 16, 6, 3, C_CARD);
-    int targetW = max(6, (int)((SCREEN_W - 16) * (wrapped.topGenres[i].pct / 45.0f)));
-    int fillW = min(SCREEN_W - 16, max(2, (int)(targetW * anim)));
+    canvas.fillRoundRect(8, gy + 10, W - 16, 6, 3, C_CARD);
+    int targetW = max(6, (int)((W - 16) * (wrapped.topGenres[i].pct / 45.0f)));
+    int fillW = min(W - 16, max(2, (int)(targetW * anim)));
     canvas.fillRoundRect(8, gy + 10, fillW, 6, 3, palette[i]);
   }
 
-  // Aura badge at bottom
-  canvas.fillRoundRect(6, 128, SCREEN_W - 12, 26, 6, C_PURPLE_DK);
-  canvas.drawRoundRect(6, 128, SCREEN_W - 12, 26, 6, C_PURPLE);
-  drawCenteredText(wrapped.personality, 132, C_WHITE, 1);
-  drawCenteredText(wrapped.auraMood1 + " * " + wrapped.peakHour, 143, C_CYAN, 1);
+  canvas.fillRoundRect(6, auraY, W - 12, auraH, 6, C_PURPLE_DK);
+  canvas.drawRoundRect(6, auraY, W - 12, auraH, 6, C_PURPLE);
+  drawResponsiveCentered(wrapped.personality, auraY + 4, C_WHITE, 1, elapsedMs, 10);
+  drawResponsiveCentered(wrapped.auraMood1 + " * " + wrapped.peakHour, auraY + 15, C_CYAN, 1, elapsedMs, 10);
 }
 
 void renderSlideSummaryCard(unsigned long elapsedMs) {
+  int W = canvas.width();
+  int H = canvas.height();
   canvas.fillScreen(C_SPOTIFY_DK);
   drawStoryProgress(elapsedMs);
 
   int dy = slideOffsetY(elapsedMs);
-  canvas.fillRoundRect(6, 14 + dy, SCREEN_W - 12, 140, 10, C_BG);
-  canvas.drawRoundRect(6, 14 + dy, SCREEN_W - 12, 140, 10, C_SPOTIFY);
+  int cardY = 13 + dy;
+  int cardH = H - 19;
+  canvas.fillRoundRect(6, cardY, W - 12, cardH, 10, C_BG);
+  canvas.drawRoundRect(6, cardY, W - 12, cardH, 10, C_SPOTIFY);
 
-  drawSpotifyBadge(12, 20 + dy, C_SPOTIFY);
+  drawSpotifyBadge(12, cardY + 6, C_SPOTIFY);
   canvas.setTextSize(1);
   canvas.setTextColor(C_SPOTIFY);
-  canvas.setCursor(24, 21 + dy);
+  canvas.setCursor(24, cardY + 7);
   canvas.print(String(wrapped.year) + " WRAPPED");
 
-  // Minutes
   canvas.setTextColor(C_MUTED);
-  canvas.setCursor(12, 36 + dy);
+  canvas.setCursor(12, cardY + 21);
   canvas.print("MINUTES LISTENED");
-  canvas.setTextSize(2);
-  canvas.setTextColor(C_WHITE);
-  canvas.setCursor(12, 46 + dy);
-  canvas.print(formatNumber(wrapped.minutesListened));
+  drawMarqueeText(formatNumber(wrapped.minutesListened), 12, cardY + 31, W - 24, C_WHITE, 2, elapsedMs);
 
-  canvas.drawFastHLine(12, 66 + dy, SCREEN_W - 24, C_BORDER);
+  canvas.drawFastHLine(12, cardY + 51, W - 24, C_BORDER);
 
-  // Top Artist
   canvas.setTextSize(1);
   canvas.setTextColor(C_SPOTIFY);
-  canvas.setCursor(12, 72 + dy);
+  canvas.setCursor(12, cardY + 57);
   canvas.print("TOP ARTIST");
-  drawMarqueeText(wrapped.topArtists[0], 12, 82 + dy, SCREEN_W - 24, C_WHITE, C_BG, 1, elapsedMs);
+  drawMarqueeText(wrapped.topArtists[0], 12, cardY + 67, W - 24, C_WHITE, 1, elapsedMs);
 
-  // Top Song
   canvas.setTextColor(C_PINK);
-  canvas.setCursor(12, 96 + dy);
+  canvas.setCursor(12, cardY + 81);
   canvas.print("TOP SONG");
-  drawMarqueeText(wrapped.topTracks[0].title, 12, 106 + dy, SCREEN_W - 24, C_WHITE, C_BG, 1, elapsedMs);
+  drawMarqueeText(wrapped.topTracks[0].title, 12, cardY + 91, W - 24, C_WHITE, 1, elapsedMs);
 
-  // Top Genre
   canvas.setTextColor(C_CYAN);
-  canvas.setCursor(12, 120 + dy);
+  canvas.setCursor(12, cardY + 105);
   canvas.print("TOP GENRE");
-  canvas.setTextColor(C_WHITE);
-  canvas.setCursor(12, 130 + dy);
-  canvas.print(wrapped.topGenres[0].name);
+  drawMarqueeText(wrapped.topGenres[0].name, 12, cardY + 115, W - 56, C_WHITE, 1, elapsedMs);
 
-  drawEqualizer(82, 134 + dy, 6, 12, C_SPOTIFY, elapsedMs);
+  drawEqualizer(W - 44, cardY + cardH - 18, 6, 12, C_SPOTIFY, elapsedMs);
 }
 
 void renderCurrentSlide() {
