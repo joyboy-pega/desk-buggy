@@ -6,7 +6,7 @@
 [![FPS: 60 FPS](https://img.shields.io/badge/Performance-Up%20to%2060%20FPS-brightgreen.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-An open-source embedded graphics ecosystem featuring **four distinct projects** designed for the **ESP32** and **ESP32-C3 SuperMini** microcontrollers, driving color TFT and monochrome OLED displays with custom rendering engines.
+An open-source embedded graphics ecosystem featuring **17+ firmware projects** designed for the **ESP32** and **ESP32-C3 SuperMini** microcontrollers, driving color TFT and monochrome OLED displays with custom rendering engines.
 
 ---
 
@@ -15,6 +15,9 @@ An open-source embedded graphics ecosystem featuring **four distinct projects** 
 ### 🌈 1.8" ST7735 Color TFT Firmware (ESP32-WROOM-32 @ 240MHz, SPI)
 | Project | Frame Rate | Key Highlights | Location |
 |---|---|---|---|
+| **🗺️ Offline Google Maps (Pune)** | **50 FPS** | 100% offline Shivajinagar → Deccan turn-by-turn nav, Day/Night/Overview modes, live ETA & traffic | [`tft-google-maps/`](tft-google-maps/) |
+| **🎧 Spotify Wrapped Stories** | **60 FPS** | Offline 60 FPS Stories UI, NVS persistence & Mac sync helper (`mac_spotify_sync.py`) | [`tft-spotify-wrapped/`](tft-spotify-wrapped/) |
+| **📷 MacBook FaceTime Streamer** | **30 FPS** | Live USB/Wi-Fi MacBook camera stream to ST7735 TFT via Swift/Python cable bridge | [`tft-macbook-cam/`](tft-macbook-cam/) |
 | **🪪 Biometric Attendance Terminal** | **50 FPS** | Arigatoo & Infranex Dev boot, instant touch marked, NVS employee DB, non-blocking buzzer & Serial CLI | [`tft-nothing-attendance/`](tft-nothing-attendance/) |
 | **🕹️ Dual-Axis Joystick & Mouse** | **50 FPS / 125 Hz** | Standalone BLE wireless mouse for macOS, real-time radar HUD, 50Hz serial visualizer & Web Serial studio | [`esp32-joystick/`](esp32-joystick/) |
 | **🐙 Dev GitHub Telemetry Watch** | 30 FPS | Full-width developer HUD: NTP clock, Pune location, core temp, @joyboy-pega contributions & web control | [`tft-github-telemetry-watch/`](tft-github-telemetry-watch/) (and default [`src/`](src/)) |
@@ -114,30 +117,37 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
+### Flash Offline Google Maps / TFT Firmware (ESP32-WROOM-32)
+```bash
+cd tft-google-maps
+pio run -t upload
+pio device monitor -b 115200
+```
+
 ### Flash DOOM 60 FPS (ESP32-C3 SuperMini)
 ```bash
-cd doom-oled
+cd oled-doom
 pio run -t upload
 pio device monitor -b 115200
 ```
 
 ### Flash Macintosh Desk Buddy (ESP32-C3 SuperMini)
 ```bash
-cd macintosh-desk-buddy
+cd oled-macintosh-buddy
 pio run -t upload
 pio device monitor -b 115200
 ```
 
 ### Flash Macintosh Clock & Temp HUD (ESP32-C3 SuperMini)
 ```bash
-cd macintosh-clock-temp
+cd oled-macintosh-clock
 pio run -t upload
 pio device monitor -b 115200
 ```
 
 ### Flash Weather & Clock Station (ESP32-C3 SuperMini)
 ```bash
-cd weather-clock-station
+cd oled-weather-station
 pio run -t upload
 pio device monitor -b 115200
 ```
@@ -148,18 +158,36 @@ pio device monitor -b 115200
 
 ```text
 desk-buggy/
-├── docs/                      # Architectural & Hardware Design Specs
-│   ├── ARCHITECTURE.md        # System architecture, bus bandwidth, dual-MCU specs
-│   ├── HARDWARE_DESIGN.md     # Wiring matrices, pinouts, and electrical budgets
-│   └── ENGINES_DESIGN.md      # Rendering formulas, DDA raycaster, and state machines
-├── src/                       # Project 1: Desk Buggy (BMO & Baymax 1.8" TFT)
-├── doom-oled/                 # Project 2: DOOM 60 FPS 3D Raycaster (0.96" OLED)
-├── macintosh-desk-buddy/      # Project 3: Macintosh Desk Buddy 60 FPS (0.96" OLED)
-├── macintosh-clock-temp/      # Project 4: Macintosh Clock & Temp HUD (0.96" OLED)
-├── weather-clock-station/     # Project 5: Smart Weather & Clock Station (0.96" OLED)
-├── tools/                     # Helper flashing and port diagnosis utilities
-├── platformio.ini             # Root PlatformIO configuration
-└── README.md                  # Project landing page
+├── docs/                           # Architectural & Hardware Design Specs
+│   ├── ARCHITECTURE.md             # System architecture, bus bandwidth, dual-MCU specs
+│   ├── HARDWARE_DESIGN.md          # Wiring matrices, pinouts, and electrical budgets
+│   └── ENGINES_DESIGN.md           # Rendering formulas, DDA raycaster, and state machines
+├── src/                            # Default root PlatformIO target (ESP32 + ST7735)
+├── tft-google-maps/                # Offline Pune Google Maps Nav 50 FPS (1.8" TFT)
+├── tft-spotify-wrapped/            # Spotify Wrapped Stories UI 60 FPS (1.8" TFT)
+├── tft-macbook-cam/                # MacBook Camera Cable Streamer (1.8" TFT)
+├── tft-nothing-attendance/         # Biometric Attendance Terminal (1.8" TFT)
+├── tft-github-telemetry-watch/     # Dev GitHub Telemetry Watch HUD (1.8" TFT)
+├── tft-anime-telemetry-watch/      # Anime Telemetry Watch HUD (1.8" TFT)
+├── tft-scroll-badge/               # Hangry Mood Scroll Badge (1.8" TFT)
+├── tft-weather-station/            # Color TFT Weather Station (1.8" TFT)
+├── esp32-joystick/                 # Dual-Axis BLE Mouse & Radar HUD (1.8" TFT)
+├── oled-desk-buggy/                # Desk Buggy (Baymax 0.96" OLED)
+├── oled-doom/                      # DOOM 60 FPS 3D Raycaster (0.96" OLED)
+├── oled-macintosh-buddy/           # Macintosh Desk Buddy 60 FPS (0.96" OLED)
+├── oled-macintosh-clock/           # Macintosh Clock & Temp HUD (0.96" OLED)
+├── oled-chibi-face/                # Chibi Cute Face Motion 60 FPS (0.96" OLED)
+├── oled-pikachu/                   # Sleeping Pikachu Companion (0.96" OLED)
+├── oled-weather-station/           # Smart Weather & Clock Station (0.96" OLED)
+├── macintosh-desk-buddy/           # Legacy Macintosh Desk Buddy prototype
+├── macintosh-clock-temp/           # Legacy Macintosh Clock prototype
+├── web/                            # Next.js Web Serial Flasher & Studio
+├── joystick.html                   # Standalone Cyberpunk Joystick Telemetry Studio
+├── tools/                          # Helper flashing and port diagnosis utilities
+├── rnd/                            # R&D / hackathon scratch experiments
+├── platformio.ini                  # Root PlatformIO configuration
+├── CHANGELOG.md                    # Release notes and project history
+└── README.md                       # Project landing page
 ```
 
 ---
